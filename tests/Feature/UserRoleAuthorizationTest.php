@@ -1,7 +1,7 @@
 <?php
 
-use App\Models\User;
 use App\Models\ActivityLog;
+use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;

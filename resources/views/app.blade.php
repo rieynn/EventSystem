@@ -4,18 +4,27 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
 
-        {{-- Inline script to detect system dark mode preference and apply it immediately --}}
+        {{-- Apply the stored theme before the page can paint. --}}
         <script>
             (function() {
-                const appearance = '{{ $appearance ?? "system" }}';
+                const storedAppearance = localStorage.getItem('appearance');
+                const serverAppearance = @js($appearance ?? 'system');
+                const appearance = storedAppearance ?? serverAppearance;
+                const initialAppearance =
+                    storedAppearance === null && appearance === 'system'
+                        ? 'dark'
+                        : appearance;
 
-                if (appearance === 'system') {
-                    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-
-                    if (prefersDark) {
-                        document.documentElement.classList.add('dark');
-                    }
+                if (storedAppearance === null) {
+                    localStorage.setItem('appearance', initialAppearance);
                 }
+
+                const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                const isDark =
+                    initialAppearance === 'dark' ||
+                    (initialAppearance === 'system' && prefersDark);
+
+                document.documentElement.classList.toggle('dark', isDark);
             })();
         </script>
 

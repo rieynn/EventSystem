@@ -12,6 +12,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ThemeToggle } from '@/components/theme-toggle';
 import type { BreadcrumbItem, SharedData } from '@/types';
 import type { Event, EventRegistration } from '@/types/event';
 import { usePage } from '@inertiajs/react';
@@ -62,11 +63,14 @@ export default function ParticipantDashboard({
                 )}
                 {/* Hero Banner */}
                 <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 p-6 text-white shadow-lg sm:p-8">
-                    <div className="relative z-10 max-w-xl space-y-2">
+                    <div className="relative z-10 flex items-start justify-between gap-3">
                         <div className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-xs font-medium backdrop-blur-md">
                             <Sparkles className="h-3.5 w-3.5" /> Event
                             Participant Portal
                         </div>
+                        <ThemeToggle className="border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white focus-visible:ring-white" />
+                    </div>
+                    <div className="relative z-10 max-w-xl space-y-2">
                         <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
                             Welcome back, {auth.user.name}!
                         </h1>

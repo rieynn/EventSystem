@@ -11,6 +11,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ThemeToggle } from '@/components/theme-toggle';
 import {
     ParticipantAnalytics,
     type ParticipantAnalyticsData,
@@ -99,6 +100,7 @@ export default function AdminDashboard({
                     </div>
 
                     <div className="flex items-center gap-2">
+                        <ThemeToggle />
                         {(metrics.isSuperAdmin ||
                             auth.permissions?.includes('manage users')) && (
                             <Button asChild variant="outline" size="sm">
