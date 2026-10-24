@@ -50,6 +50,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::get('/categories', [CategoryController::class, 'index'])->name('categories.index');
 
         // Event Attendance
+        Route::get('/attendance/export', [AttendanceController::class, 'export'])->name('attendance.export');
         Route::get('/attendance', [AttendanceController::class, 'index'])->name('attendance.index');
         Route::put('/attendance/{registration}', [AttendanceController::class, 'update'])->name('attendance.update');
 

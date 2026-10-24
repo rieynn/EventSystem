@@ -21,6 +21,11 @@ export type Event = {
     is_registered?: boolean;
     creator?: User;
     registrations?: EventRegistration[];
+    present_count?: number;
+    absent_count?: number;
+    not_marked_count?: number;
+    registered_participants_count?: number;
+    attendance_rate?: number;
 };
 
 export type EventRegistration = {
