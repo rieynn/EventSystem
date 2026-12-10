@@ -18,6 +18,11 @@ class EventController extends Controller
     public function index(Request $request): Response
     {
         $user = $request->user();
+        abort_unless(
+            $user && ($user->isSuperAdmin() || $user->can('view published events') || $user->can('view events') || $user->isParticipant()),
+            403,
+            'Unauthorized to browse published events.'
+        );
 
         $query = Event::where('status', 'published');
 
@@ -59,9 +64,14 @@ class EventController extends Controller
 
     public function show(Event $event, Request $request): Response
     {
-        Gate::authorize('view', $event);
-
         $user = $request->user();
+        abort_unless(
+            $user && ($user->isSuperAdmin() || $user->can('view published events') || $user->can('view events') || $user->isParticipant()),
+            403,
+            'Unauthorized to view this published event.'
+        );
+
+        Gate::authorize('view', $event);
         $event->load('creator');
         $event->is_registered = $event->isRegisteredBy($user);
 
@@ -78,6 +88,11 @@ class EventController extends Controller
     public function register(Request $request, Event $event): RedirectResponse
     {
         $user = $request->user();
+        abort_unless(
+            $user && ($user->isSuperAdmin() || $user->can('register for events') || $user->isParticipant()),
+            403,
+            'Unauthorized to register for events.'
+        );
 
         // 1. Check user status
         if ($user->status === 'suspended') {
@@ -135,6 +150,11 @@ class EventController extends Controller
     public function cancelRegistration(Request $request, Event $event): RedirectResponse
     {
         $user = $request->user();
+        abort_unless(
+            $user && ($user->isSuperAdmin() || $user->can('cancel own registration') || $user->isParticipant()),
+            403,
+            'Unauthorized to cancel event registration.'
+        );
 
         $registration = EventRegistration::where('event_id', $event->id)
             ->where('user_id', $user->id)

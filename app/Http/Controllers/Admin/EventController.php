@@ -69,6 +69,10 @@ class EventController extends Controller
 
         $validated['created_by'] = $request->user()->id;
 
+        if ($validated['status'] === 'published') {
+            Gate::authorize('publish', Event::class);
+        }
+
         $event = Event::create($validated);
 
         ActivityLog::record(
@@ -105,6 +109,10 @@ class EventController extends Controller
             'status' => ['required', 'string', Rule::in(['draft', 'published', 'cancelled', 'completed'])],
             'image_url' => ['nullable', 'url', 'max:500'],
         ]);
+
+        if ($validated['status'] === 'published' && $event->status !== 'published') {
+            Gate::authorize('publish', Event::class);
+        }
 
         $trackedKeys = ['title', 'description', 'category', 'location', 'capacity', 'status'];
         $oldValues = [];

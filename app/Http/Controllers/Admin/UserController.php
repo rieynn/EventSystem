@@ -6,6 +6,7 @@ use App\Concerns\PasswordValidationRules;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\User;
+use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,7 +16,9 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 class UserController extends Controller
 {
@@ -42,13 +45,26 @@ class UserController extends Controller
             $query->where('status', $status);
         }
 
-        $users = $query->withCount('registrations')
+        $users = $query->with(['roles.permissions', 'permissions'])
+            ->withCount('registrations')
             ->latest()
             ->paginate(15)
             ->withQueryString();
 
+        $users->getCollection()->transform(function ($user) {
+            $user->role_permissions = $user->getPermissionsViaRoles()->pluck('name')->values();
+            $user->direct_permissions = $user->getDirectPermissions()->pluck('name')->values();
+            $user->effective_permissions = $user->isSuperAdmin()
+                ? Permission::pluck('name')->values()
+                : $user->getAllPermissions()->pluck('name')->values();
+
+            return $user;
+        });
+
         return Inertia::render('admin/users/index', [
             'users' => $users,
+            'allPermissions' => Permission::all(),
+            'permissionGroups' => RolePermissionSeeder::PERMISSION_GROUPS,
             'passwordRules' => Password::defaults()->toPasswordRulesString(),
             'pendingParticipants' => User::query()
                 ->where('role', 'participant')
@@ -81,6 +97,7 @@ class UserController extends Controller
         $user = User::create($validated);
         Role::findOrCreate($validated['role']);
         $user->assignRole($validated['role']);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         ActivityLog::record(
             'User Created',
@@ -169,6 +186,7 @@ class UserController extends Controller
         $user->update($validated);
         Role::findOrCreate($validated['role']);
         $user->syncRoles([$validated['role']]);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         ActivityLog::record(
             'User Updated',
@@ -197,7 +215,7 @@ class UserController extends Controller
 
     private function reviewParticipant(Request $request, User $user, string $status): RedirectResponse
     {
-        Gate::authorize('update', $user);
+        Gate::authorize('approve', $user);
         abort_unless($user->isParticipant() && ! $user->isAdmin(), 404);
 
         return DB::transaction(function () use ($request, $user, $status): RedirectResponse {
@@ -235,7 +253,7 @@ class UserController extends Controller
 
     public function toggleStatus(Request $request, User $user): RedirectResponse
     {
-        Gate::authorize('update', $user);
+        Gate::authorize('suspend', $user);
 
         if (in_array($user->status, ['pending', 'rejected'], true)) {
             return back()->withErrors([
@@ -349,5 +367,56 @@ class UserController extends Controller
         $user->delete();
 
         return back()->with('success', 'User deleted successfully.');
+    }
+
+    public function getPermissions(User $user): JsonResponse
+    {
+        Gate::authorize('viewAny', User::class);
+
+        return response()->json([
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $user->role,
+            ],
+            'role_permissions' => $user->getPermissionsViaRoles()->pluck('name')->values(),
+            'direct_permissions' => $user->getDirectPermissions()->pluck('name')->values(),
+            'effective_permissions' => $user->isSuperAdmin()
+                ? Permission::pluck('name')->values()
+                : $user->getAllPermissions()->pluck('name')->values(),
+            'all_permissions' => Permission::all(),
+            'permission_groups' => RolePermissionSeeder::PERMISSION_GROUPS,
+        ]);
+    }
+
+    public function assignPermissions(Request $request, User $user): RedirectResponse
+    {
+        Gate::authorize('managePermissions', $user);
+
+        // Super Admin retains full permissions automatically
+        if ($user->isSuperAdmin()) {
+            return back()->with('info', 'Super Admin privileges cannot be modified and all permissions are retained.');
+        }
+
+        $validated = $request->validate([
+            'permissions' => ['nullable', 'array'],
+            'permissions.*' => ['exists:permissions,name'],
+        ]);
+
+        // Spatie syncPermissions ONLY manages direct user permissions in model_has_permissions
+        $user->syncPermissions($validated['permissions'] ?? []);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        ActivityLog::record(
+            'User Permissions Updated',
+            "Updated individual direct permissions for user '{$user->name}'.",
+            $request->user(),
+            null,
+            $user,
+            ['permissions' => $validated['permissions'] ?? []]
+        );
+
+        return back()->with('success', "Individual permissions for user '{$user->name}' saved successfully.");
     }
 }

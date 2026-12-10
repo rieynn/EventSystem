@@ -1,25 +1,37 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
     Activity,
+    BarChart3,
+    Calendar,
     CheckCircle,
+    CheckSquare,
+    ChevronDown,
     Download,
     Edit2,
     Eye,
+    Globe,
     History,
+    Lock,
     Plus,
+    Save,
     Search,
+    Settings,
     Shield,
+    ShieldCheck,
+    Ticket,
     Trash2,
     UserCheck,
     UserPlus,
     Users,
     UserX,
+    Zap,
 } from 'lucide-react';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -48,8 +60,21 @@ import {
     reject as rejectParticipant,
 } from '@/actions/App/Http/Controllers/Admin/UserController';
 
+type PermissionItem = {
+    id: number;
+    name: string;
+    guard_name: string;
+};
+
 type Props = {
-    users: PaginatedData<User & { registrations_count?: number }>;
+    users: PaginatedData<
+        User & {
+            registrations_count?: number;
+            role_permissions?: string[];
+            direct_permissions?: string[];
+            effective_permissions?: string[];
+        }
+    >;
     pendingParticipants: number;
     passwordRules: string;
     filters: {
@@ -57,6 +82,68 @@ type Props = {
         role?: string;
         status?: string;
     };
+    allPermissions?: PermissionItem[];
+    permissionGroups?: Record<string, string[]>;
+};
+
+const DEFAULT_CATEGORIES: Record<string, string[]> = {
+    'User Management': [
+        'view users',
+        'create users',
+        'edit users',
+        'delete users',
+        'approve users',
+        'suspend users',
+    ],
+    'Event Management': [
+        'view events',
+        'create events',
+        'edit events',
+        'delete events',
+        'publish events',
+        'manage event categories',
+    ],
+    'Registration Management': [
+        'view registrations',
+        'manage registrations',
+        'approve registrations',
+        'cancel registrations',
+        'view own registrations',
+    ],
+    'Attendance Management': [
+        'view attendance',
+        'mark attendance',
+        'edit attendance',
+        'view own attendance',
+    ],
+    'Participant Access': [
+        'view published events',
+        'register for events',
+        'cancel own registration',
+        'view own tickets',
+        'manage own profile',
+    ],
+    'Reports and Monitoring': [
+        'view reports',
+        'export reports',
+        'view activity logs',
+        'manage activity logs',
+    ],
+    'System Administration': [
+        'manage roles',
+        'manage permissions',
+        'manage system settings',
+    ],
+};
+
+const CATEGORY_ICONS: Record<string, React.ElementType> = {
+    'User Management': Users,
+    'Event Management': Calendar,
+    'Registration Management': Ticket,
+    'Attendance Management': CheckSquare,
+    'Participant Access': Globe,
+    'Reports and Monitoring': BarChart3,
+    'System Administration': Settings,
 };
 
 type HistoryLog = {
@@ -104,6 +191,8 @@ export default function UsersIndex({
     pendingParticipants,
     passwordRules,
     filters,
+    allPermissions = [],
+    permissionGroups = DEFAULT_CATEGORIES,
 }: Props) {
     const { auth } = usePage<SharedData>().props;
     const isSuperAdmin =
@@ -117,14 +206,98 @@ export default function UsersIndex({
     // Dialog states
     const [isAddOpen, setIsAddOpen] = useState(false);
     const [viewingUser, setViewingUser] = useState<
-        (User & { registrations_count?: number }) | null
+        (User & { registrations_count?: number; role_permissions?: string[]; direct_permissions?: string[] }) | null
     >(null);
-    const [editingUser, setEditingUser] = useState<User | null>(null);
+    const [editingUser, setEditingUser] = useState<
+        (User & { role_permissions?: string[]; direct_permissions?: string[] }) | null
+    >(null);
     const [deletingUser, setDeletingUser] = useState<User | null>(null);
     const [reviewingUser, setReviewingUser] = useState<{
         user: User;
         action: 'approve' | 'reject';
     } | null>(null);
+
+    // Individual Permissions state
+    const [permissionsUser, setPermissionsUser] = useState<
+        (User & { role_permissions?: string[]; direct_permissions?: string[] }) | null
+    >(null);
+    const [directPermissions, setDirectPermissions] = useState<string[]>([]);
+    const [savingPermissions, setSavingPermissions] = useState(false);
+    const [expandedPermissionCategories, setExpandedPermissionCategories] =
+        useState<Set<string>>(new Set());
+
+    const openPermissionsModal = (
+        user: User & { role_permissions?: string[]; direct_permissions?: string[] },
+    ) => {
+        setPermissionsUser(user);
+        setDirectPermissions(user.direct_permissions ?? []);
+        setExpandedPermissionCategories(new Set());
+    };
+
+    const toggleDirectPermission = (permName: string) => {
+        setDirectPermissions((prev) =>
+            prev.includes(permName)
+                ? prev.filter((p) => p !== permName)
+                : [...prev, permName],
+        );
+    };
+
+    const handleSaveIndividualPermissions = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!permissionsUser) return;
+        setSavingPermissions(true);
+        router.put(
+            `/admin/users/${permissionsUser.id}/permissions`,
+            { permissions: directPermissions },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setPermissionsUser(null);
+                    setSavingPermissions(false);
+                },
+                onError: () => {
+                    setSavingPermissions(false);
+                },
+            },
+        );
+    };
+
+    const userCategories = useMemo(() => {
+        const sourceGroups = permissionGroups || DEFAULT_CATEGORIES;
+        const availablePerms =
+            allPermissions.length > 0
+                ? allPermissions
+                : Object.values(sourceGroups)
+                      .flat()
+                      .map((name, i) => ({
+                          id: i + 1,
+                          name,
+                          guard_name: 'web',
+                      }));
+        const allAvailableNames = new Set(availablePerms.map((p) => p.name));
+        const categorized = new Set<string>();
+
+        const groups: { category: string; perms: PermissionItem[] }[] = [];
+
+        Object.entries(sourceGroups).forEach(([category, permNames]) => {
+            const perms = permNames
+                .filter((name) => allAvailableNames.has(name))
+                .map((name) => availablePerms.find((p) => p.name === name)!)
+                .filter(Boolean);
+
+            if (perms.length > 0) {
+                perms.forEach((p) => categorized.add(p.name));
+                groups.push({ category, perms });
+            }
+        });
+
+        const remaining = availablePerms.filter((p) => !categorized.has(p.name));
+        if (remaining.length > 0) {
+            groups.push({ category: 'Other Permissions', perms: remaining });
+        }
+
+        return groups;
+    }, [allPermissions, permissionGroups]);
 
     // Account history state
     const [historyUser, setHistoryUser] = useState<User | null>(null);
@@ -698,6 +871,22 @@ export default function UsersIndex({
 
                                                             {canModify && (
                                                                 <>
+                                                                    {isSuperAdmin && (
+                                                                        <Button
+                                                                            variant="ghost"
+                                                                            size="sm"
+                                                                            className="h-8 px-2 text-xs text-purple-400 hover:bg-purple-950/40 hover:text-purple-300"
+                                                                            onClick={() =>
+                                                                                openPermissionsModal(
+                                                                                    user,
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            <ShieldCheck className="mr-1 h-3.5 w-3.5" />
+                                                                            Permissions
+                                                                        </Button>
+                                                                    )}
+
                                                                     <Button
                                                                         variant="ghost"
                                                                         size="sm"
@@ -834,6 +1023,47 @@ export default function UsersIndex({
                                 </div>
                             </div>
 
+                            {/* INDIVIDUAL PERMISSIONS Section */}
+                            <div className="space-y-3 rounded-xl border border-purple-500/30 bg-purple-950/15 p-3.5">
+                                <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-1.5">
+                                        <ShieldCheck className="h-4 w-4 text-purple-400" />
+                                        <span className="text-xs font-bold tracking-wider text-purple-300 uppercase">
+                                            Individual Permissions
+                                        </span>
+                                    </div>
+                                    {isSuperAdmin && (
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-7 border-purple-500/40 text-xs text-purple-300 hover:bg-purple-950/40"
+                                            onClick={() => {
+                                                openPermissionsModal(viewingUser);
+                                                setViewingUser(null);
+                                            }}
+                                        >
+                                            Manage Permissions
+                                        </Button>
+                                    )}
+                                </div>
+                                <div className="flex flex-wrap gap-2 text-xs">
+                                    <Badge variant="outline" className="border-border/80 bg-muted/40">
+                                        Role: <span className="ml-1 font-semibold capitalize">{viewingUser.role}</span>
+                                    </Badge>
+                                    <Badge variant="outline" className="border-blue-500/30 bg-blue-950/30 text-blue-300">
+                                        {viewingUser.role_permissions?.length ?? 0} Inherited from Role
+                                    </Badge>
+                                    <Badge variant="outline" className="border-purple-500/30 bg-purple-950/30 text-purple-300">
+                                        {viewingUser.direct_permissions?.length ?? 0} Direct Assigned
+                                    </Badge>
+                                </div>
+                                <p className="text-[11px] text-muted-foreground">
+                                    {viewingUser.role === 'super-admin'
+                                        ? 'Super Admin automatically has full system capabilities.'
+                                        : 'View inherited permissions or grant individual permissions directly to this user.'}
+                                </p>
+                            </div>
+
                             {/* Quick Status Toggle Actions */}
                             {(!viewingUser.role?.includes('super-admin') ||
                                 isSuperAdmin) && (
@@ -924,6 +1154,399 @@ export default function UsersIndex({
                 </DialogContent>
             </Dialog>
 
+            {/* ── INDIVIDUAL PERMISSIONS Dialog ── */}
+            <Dialog
+                open={!!permissionsUser}
+                onOpenChange={(open) => !open && setPermissionsUser(null)}
+            >
+                <DialogContent className="max-h-[90vh] overflow-y-auto border-border bg-card sm:max-w-2xl">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2 text-lg">
+                            <ShieldCheck className="h-5 w-5 text-purple-400" />
+                            INDIVIDUAL PERMISSIONS
+                        </DialogTitle>
+                        <DialogDescription>
+                            Configure direct user permissions for{' '}
+                            <strong className="text-foreground">
+                                {permissionsUser?.name}
+                            </strong>{' '}
+                            ({permissionsUser?.email}).
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    {permissionsUser && (
+                        <div className="space-y-4 py-2">
+                            {/* User & Role Overview Banner */}
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/20 p-4">
+                                <div className="flex items-center gap-3">
+                                    <AvatarCircle
+                                        name={permissionsUser.name}
+                                        role={permissionsUser.role}
+                                    />
+                                    <div>
+                                        <p className="font-semibold">
+                                            {permissionsUser.name}
+                                        </p>
+                                        <p className="text-xs text-muted-foreground">
+                                            {permissionsUser.email}
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Badge
+                                        variant="outline"
+                                        className="border-primary/40 bg-primary/10 text-primary capitalize"
+                                    >
+                                        Role: {permissionsUser.role}
+                                    </Badge>
+                                    <Badge variant="secondary" className="text-xs">
+                                        {permissionsUser.role_permissions?.length ?? 0}{' '}
+                                        Inherited from Role
+                                    </Badge>
+                                    <Badge
+                                        variant="default"
+                                        className="bg-purple-600 text-xs text-white"
+                                    >
+                                        {directPermissions.length} Direct Assigned
+                                    </Badge>
+                                </div>
+                            </div>
+
+                            {/* Explanatory Legend */}
+                            <div className="grid grid-cols-1 gap-2.5 rounded-lg border border-border/50 bg-muted/10 p-3 text-xs sm:grid-cols-2">
+                                <div className="flex items-center gap-2">
+                                    <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-blue-500/20 text-blue-400">
+                                        <Shield className="h-3 w-3" />
+                                    </div>
+                                    <span className="text-muted-foreground">
+                                        <strong className="text-foreground">
+                                            Inherited from Role:
+                                        </strong>{' '}
+                                        Active via the {permissionsUser.role} role.
+                                    </span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-purple-500/20 text-purple-400">
+                                        <Zap className="h-3 w-3" />
+                                    </div>
+                                    <span className="text-muted-foreground">
+                                        <strong className="text-foreground">
+                                            Direct Permission:
+                                        </strong>{' '}
+                                        Assigned directly to this individual user.
+                                    </span>
+                                </div>
+                            </div>
+
+                            {permissionsUser.role === 'super-admin' ? (
+                                <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-4 text-sm text-blue-300">
+                                    Super Admin accounts automatically possess all
+                                    available system permissions. Individual
+                                    permissions cannot be restricted.
+                                </div>
+                            ) : (
+                                <div className="space-y-2.5">
+                                    {userCategories.map(({ category, perms }) => {
+                                        const Icon =
+                                            CATEGORY_ICONS[category] || Shield;
+                                        const permNames = perms.map((p) => p.name);
+                                        const inheritedNames = new Set(
+                                            permissionsUser.role_permissions ?? [],
+                                        );
+                                        const directInCat = perms.filter((p) =>
+                                            directPermissions.includes(p.name),
+                                        );
+                                        const inheritedInCat = perms.filter((p) =>
+                                            inheritedNames.has(p.name),
+                                        );
+                                        const isOpen =
+                                            expandedPermissionCategories.has(category);
+
+                                        return (
+                                            <div
+                                                key={category}
+                                                className="overflow-hidden rounded-lg border border-border/50 bg-card/40 transition-colors"
+                                            >
+                                                {/* Category Accordion Header */}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setExpandedPermissionCategories(
+                                                            (prev) => {
+                                                                const next = new Set(
+                                                                    prev,
+                                                                );
+                                                                if (next.has(category)) {
+                                                                    next.delete(
+                                                                        category,
+                                                                    );
+                                                                } else {
+                                                                    next.add(category);
+                                                                }
+                                                                return next;
+                                                            },
+                                                        );
+                                                    }}
+                                                    className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40"
+                                                >
+                                                    <div className="flex min-w-0 items-center gap-2.5">
+                                                        <Icon className="h-4 w-4 shrink-0 text-primary" />
+                                                        <span className="truncate text-xs font-bold tracking-wider text-foreground uppercase">
+                                                            {category}
+                                                        </span>
+                                                        <div className="flex shrink-0 items-center gap-1.5">
+                                                            {inheritedInCat.length >
+                                                                0 && (
+                                                                <Badge
+                                                                    variant="outline"
+                                                                    className="border-blue-500/40 text-[10px] text-blue-300"
+                                                                >
+                                                                    {
+                                                                        inheritedInCat.length
+                                                                    }{' '}
+                                                                    inherited
+                                                                </Badge>
+                                                            )}
+                                                            {directInCat.length >
+                                                                0 && (
+                                                                <Badge
+                                                                    variant="secondary"
+                                                                    className="bg-purple-950/60 text-[10px] text-purple-300"
+                                                                >
+                                                                    {
+                                                                        directInCat.length
+                                                                    }{' '}
+                                                                    direct
+                                                                </Badge>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    <ChevronDown
+                                                        className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${
+                                                            isOpen
+                                                                ? 'rotate-180 text-foreground'
+                                                                : ''
+                                                        }`}
+                                                    />
+                                                </button>
+
+                                                {/* Expanded Accordion Body */}
+                                                <div
+                                                    className={`grid transition-[grid-template-rows] duration-200 ease-in-out ${
+                                                        isOpen
+                                                            ? 'grid-rows-[1fr]'
+                                                            : 'grid-rows-[0fr]'
+                                                    }`}
+                                                >
+                                                    <div className="overflow-hidden">
+                                                        <div className="space-y-3 border-t border-border/40 bg-muted/10 px-4 py-3">
+                                                            {/* Quick Select Non-Inherited */}
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <span className="text-[11px] text-muted-foreground">
+                                                                    {
+                                                                        directInCat.length
+                                                                    }{' '}
+                                                                    direct assigned
+                                                                    &bull;{' '}
+                                                                    {
+                                                                        inheritedInCat.length
+                                                                    }{' '}
+                                                                    from role
+                                                                </span>
+                                                                <div className="flex items-center gap-1.5">
+                                                                    <Button
+                                                                        type="button"
+                                                                        variant="ghost"
+                                                                        size="sm"
+                                                                        className="h-6 px-2 text-[11px]"
+                                                                        onClick={() => {
+                                                                            const assignable =
+                                                                                permNames.filter(
+                                                                                    (
+                                                                                        n,
+                                                                                    ) =>
+                                                                                        !inheritedNames.has(
+                                                                                            n,
+                                                                                        ),
+                                                                                );
+                                                                            setDirectPermissions(
+                                                                                (
+                                                                                    prev,
+                                                                                ) =>
+                                                                                    Array.from(
+                                                                                        new Set(
+                                                                                            [
+                                                                                                ...prev,
+                                                                                                ...assignable,
+                                                                                            ],
+                                                                                        ),
+                                                                                    ),
+                                                                            );
+                                                                        }}
+                                                                    >
+                                                                        Select All Extra
+                                                                    </Button>
+                                                                    <Button
+                                                                        type="button"
+                                                                        variant="ghost"
+                                                                        size="sm"
+                                                                        className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                                                                        onClick={() => {
+                                                                            setDirectPermissions(
+                                                                                (
+                                                                                    prev,
+                                                                                ) =>
+                                                                                    prev.filter(
+                                                                                        (
+                                                                                            n,
+                                                                                        ) =>
+                                                                                            !permNames.includes(
+                                                                                                n,
+                                                                                            ),
+                                                                                    ),
+                                                                            );
+                                                                        }}
+                                                                    >
+                                                                        Clear Direct
+                                                                    </Button>
+                                                                </div>
+                                                            </div>
+
+                                                            {/* Permissions Grid */}
+                                                            <div className="grid gap-2 sm:grid-cols-2">
+                                                                {perms.map(
+                                                                    (perm) => {
+                                                                        const isInherited =
+                                                                            inheritedNames.has(
+                                                                                perm.name,
+                                                                            );
+                                                                        const isDirect =
+                                                                            directPermissions.includes(
+                                                                                perm.name,
+                                                                            );
+
+                                                                        if (
+                                                                            isInherited
+                                                                        ) {
+                                                                            return (
+                                                                                <div
+                                                                                    key={
+                                                                                        perm.id
+                                                                                    }
+                                                                                    className="flex items-center justify-between rounded-lg border border-blue-500/30 bg-blue-950/20 p-2.5 text-blue-200"
+                                                                                >
+                                                                                    <div className="flex items-center space-x-2.5 truncate">
+                                                                                        <Checkbox
+                                                                                            checked
+                                                                                            disabled
+                                                                                            className="opacity-70"
+                                                                                        />
+                                                                                        <span className="truncate font-mono text-xs font-medium">
+                                                                                            {
+                                                                                                perm.name
+                                                                                            }
+                                                                                        </span>
+                                                                                    </div>
+                                                                                    <Badge
+                                                                                        variant="outline"
+                                                                                        className="shrink-0 border-blue-500/40 text-[9px] text-blue-300 capitalize"
+                                                                                    >
+                                                                                        Inherited
+                                                                                    </Badge>
+                                                                                </div>
+                                                                            );
+                                                                        }
+
+                                                                        return (
+                                                                            <div
+                                                                                key={
+                                                                                    perm.id
+                                                                                }
+                                                                                className={`flex cursor-pointer items-center justify-between rounded-lg border p-2.5 transition-colors ${
+                                                                                    isDirect
+                                                                                        ? 'border-purple-500/50 bg-purple-950/30 text-purple-200'
+                                                                                        : 'border-border/60 bg-muted/20 hover:bg-muted/50 text-foreground'
+                                                                                }`}
+                                                                                onClick={() =>
+                                                                                    toggleDirectPermission(
+                                                                                        perm.name,
+                                                                                    )
+                                                                                }
+                                                                            >
+                                                                                <div className="flex items-center space-x-2.5 truncate">
+                                                                                    <Checkbox
+                                                                                        checked={
+                                                                                            isDirect
+                                                                                        }
+                                                                                        onCheckedChange={() =>
+                                                                                            toggleDirectPermission(
+                                                                                                perm.name,
+                                                                                            )
+                                                                                        }
+                                                                                    />
+                                                                                    <span className="truncate font-mono text-xs font-medium">
+                                                                                        {
+                                                                                            perm.name
+                                                                                        }
+                                                                                    </span>
+                                                                                </div>
+                                                                                {isDirect && (
+                                                                                    <Badge
+                                                                                        variant="default"
+                                                                                        className="shrink-0 bg-purple-600 text-[9px] text-white"
+                                                                                    >
+                                                                                        Direct
+                                                                                    </Badge>
+                                                                                )}
+                                                                            </div>
+                                                                        );
+                                                                    },
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+
+                            <DialogFooter className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-4">
+                                <div className="text-xs text-muted-foreground">
+                                    {directPermissions.length} direct
+                                    permission(s) selected for assignment.
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => setPermissionsUser(null)}
+                                    >
+                                        Cancel
+                                    </Button>
+                                    {permissionsUser.role !== 'super-admin' && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            disabled={savingPermissions}
+                                            onClick={
+                                                handleSaveIndividualPermissions
+                                            }
+                                            className="bg-purple-600 text-white hover:bg-purple-700"
+                                        >
+                                            <Save className="mr-1.5 h-4 w-4" />
+                                            Save Individual Permissions
+                                        </Button>
+                                    )}
+                                </div>
+                            </DialogFooter>
+                        </div>
+                    )}
+                </DialogContent>
+            </Dialog>
+
             {/* ── ACCOUNT HISTORY Dialog ── */}
             <Dialog
                 open={!!historyUser}
@@ -993,6 +1616,7 @@ export default function UsersIndex({
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
 
             {/* ── ADD User Dialog ── */}
             <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
@@ -1263,6 +1887,43 @@ export default function UsersIndex({
                             </div>
                         </div>
 
+                        {/* INDIVIDUAL PERMISSIONS Section in Edit Dialog */}
+                        {isSuperAdmin && editingUser && (
+                            <div className="space-y-2.5 rounded-xl border border-purple-500/30 bg-purple-950/15 p-3.5">
+                                <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-1.5">
+                                        <ShieldCheck className="h-4 w-4 text-purple-400" />
+                                        <span className="text-xs font-bold tracking-wider text-purple-300 uppercase">
+                                            Individual Permissions
+                                        </span>
+                                    </div>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 border-purple-500/40 text-xs text-purple-300 hover:bg-purple-950/40"
+                                        onClick={() => {
+                                            openPermissionsModal(editingUser);
+                                            setEditingUser(null);
+                                        }}
+                                    >
+                                        Configure Permissions
+                                    </Button>
+                                </div>
+                                <div className="flex flex-wrap gap-2 text-xs">
+                                    <Badge variant="outline" className="border-blue-500/30 bg-blue-950/30 text-blue-300">
+                                        {editingUser.role_permissions?.length ?? 0} Inherited from Role
+                                    </Badge>
+                                    <Badge variant="outline" className="border-purple-500/30 bg-purple-950/30 text-purple-300">
+                                        {editingUser.direct_permissions?.length ?? 0} Direct Assigned
+                                    </Badge>
+                                </div>
+                                <p className="text-[11px] text-muted-foreground">
+                                    Assign direct user permissions that augment role inheritance.
+                                </p>
+                            </div>
+                        )}
+
                         <div className="flex items-start gap-2 rounded-xl border border-border/60 bg-muted/20 p-3 text-xs text-muted-foreground">
                             <Shield className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                             <span>
@@ -1349,6 +2010,7 @@ export default function UsersIndex({
                 </DialogContent>
             </Dialog>
 
+
             <Dialog
                 open={!!reviewingUser}
                 onOpenChange={(open) => !open && setReviewingUser(null)}
@@ -1393,6 +2055,7 @@ export default function UsersIndex({
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
         </>
     );
 }

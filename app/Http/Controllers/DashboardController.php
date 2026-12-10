@@ -11,7 +11,20 @@ class DashboardController extends Controller
     {
         $user = $request->user();
 
-        $targetRoute = ($user && $user->isAdmin()) ? 'admin.dashboard' : 'participant.dashboard';
+        $hasAdminAccess = $user && (
+            $user->isAdmin() ||
+            $user->hasAnyPermission([
+                'view users', 'create users', 'edit users', 'delete users', 'approve users', 'suspend users', 'manage users',
+                'view events', 'create events', 'edit events', 'delete events', 'publish events', 'manage event categories', 'manage events',
+                'view registrations', 'manage registrations', 'approve registrations', 'cancel registrations',
+                'view attendance', 'mark attendance', 'edit attendance', 'manage attendance',
+                'view reports', 'export reports', 'manage reports',
+                'view activity logs', 'manage activity logs',
+                'manage roles', 'manage permissions', 'manage system settings',
+            ])
+        );
+
+        $targetRoute = $hasAdminAccess ? 'admin.dashboard' : 'participant.dashboard';
         $redirect = redirect()->route($targetRoute);
 
         if ($request->has('verified') || $request->session()->has('status') || $request->session()->has('success')) {

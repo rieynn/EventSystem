@@ -32,6 +32,8 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::post('/users/{user}/approve', [AdminUserController::class, 'approve'])->name('users.approve');
         Route::post('/users/{user}/reject', [AdminUserController::class, 'reject'])->name('users.reject');
         Route::post('/users/{user}/status', [AdminUserController::class, 'toggleStatus'])->name('users.status');
+        Route::get('/users/{user}/permissions', [AdminUserController::class, 'getPermissions'])->name('users.permissions');
+        Route::put('/users/{user}/permissions', [AdminUserController::class, 'assignPermissions'])->name('users.assign-permissions');
         Route::get('/users/{user}/history', [AdminUserController::class, 'history'])->name('users.history');
         Route::delete('/users/{user}', [AdminUserController::class, 'destroy'])->name('users.destroy');
 

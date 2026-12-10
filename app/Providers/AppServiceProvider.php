@@ -3,8 +3,12 @@
 namespace App\Providers;
 
 use App\Models\Event;
+use App\Models\EventRegistration;
+use App\Models\User;
 use App\Policies\EventPolicy;
+use App\Policies\EventRegistrationPolicy;
 use App\Policies\RolePolicy;
+use App\Policies\UserPolicy;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +40,16 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(
             Event::class,
             EventPolicy::class
+        );
+
+        Gate::policy(
+            User::class,
+            UserPolicy::class
+        );
+
+        Gate::policy(
+            EventRegistration::class,
+            EventRegistrationPolicy::class
         );
 
         $this->configureDefaults();

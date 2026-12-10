@@ -169,16 +169,18 @@ test('authorized administrators can filter and count pending participant registr
 });
 
 test('administrator without user permission cannot approve or reject a participant', function () {
+    $adminWithoutPerm = User::factory()->create(['role' => 'admin', 'status' => 'active']);
     $participant = User::factory()->create([
         'role' => 'participant',
         'status' => 'pending',
     ]);
     $participant->assignRole('participant');
 
-    $this->actingAs($this->admin)
+    $this->actingAs($adminWithoutPerm)
         ->post(route('admin.users.approve', $participant))
         ->assertForbidden();
-    $this->post(route('admin.users.reject', $participant))
+    $this->actingAs($adminWithoutPerm)
+        ->post(route('admin.users.reject', $participant))
         ->assertForbidden();
 
     expect($participant->fresh()->status)->toBe('pending');
@@ -353,7 +355,8 @@ test('cannot suspend the last active super admin', function () {
 });
 
 test('admin without manage activity logs cannot view activity logs', function () {
-    $response = $this->actingAs($this->admin)->get('/admin/activity-logs');
+    $adminWithoutLogs = User::factory()->create(['role' => 'admin', 'status' => 'active']);
+    $response = $this->actingAs($adminWithoutLogs)->get('/admin/activity-logs');
     $response->assertStatus(403);
 });
 

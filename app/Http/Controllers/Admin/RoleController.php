@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
+use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 class RoleController extends Controller
 {
@@ -50,6 +52,7 @@ class RoleController extends Controller
 
         if (! empty($validated['permissions'])) {
             $role->syncPermissions($validated['permissions']);
+            app(PermissionRegistrar::class)->forgetCachedPermissions();
         }
 
         ActivityLog::record('Role Created', "Created role '{$role->name}'.", $request->user());
@@ -68,6 +71,7 @@ class RoleController extends Controller
         return Inertia::render('admin/roles/permissions', [
             'roles' => $roles,
             'permissions' => Permission::all(),
+            'permissionGroups' => RolePermissionSeeder::PERMISSION_GROUPS,
             'selectedRole' => $request->query('role'),
         ]);
     }
@@ -77,12 +81,22 @@ class RoleController extends Controller
         $role = Role::findByName($roleName);
         Gate::authorize('update', $role);
 
+        // Super Admin must retain full permissions even when permission assignments are modified
+        if ($role->name === 'super-admin') {
+            $role->syncPermissions(Permission::all());
+            app(PermissionRegistrar::class)->forgetCachedPermissions();
+            ActivityLog::record('Role Permissions Retained', 'Super Admin retains full system permissions.', $request->user());
+
+            return back()->with('info', 'Super Admin privileges cannot be modified and all permissions have been retained.');
+        }
+
         $validated = $request->validate([
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['exists:permissions,name'],
         ]);
 
         $role->syncPermissions($validated['permissions'] ?? []);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         ActivityLog::record('Role Permissions Updated', "Assigned permissions to role '{$role->name}'.", $request->user());
 
@@ -104,6 +118,7 @@ class RoleController extends Controller
 
         $newName = strtolower(trim(str_replace(' ', '-', $validated['name'])));
         $role->update(['name' => $newName]);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         ActivityLog::record('Role Updated', "Updated role name to '{$newName}'.", $request->user());
 
@@ -120,6 +135,7 @@ class RoleController extends Controller
         }
 
         $role->delete();
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         ActivityLog::record('Role Deleted', "Deleted role '{$roleName}'.", $request->user());
 

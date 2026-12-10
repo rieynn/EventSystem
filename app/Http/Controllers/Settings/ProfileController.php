@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Inertia\Response;
+use Spatie\Permission\Models\Permission;
 
 class ProfileController extends Controller
 {
@@ -18,6 +19,11 @@ class ProfileController extends Controller
      */
     public function edit(Request $request): Response
     {
+        $user = $request->user();
+        if (Permission::where('name', 'manage own profile')->exists()) {
+            abort_unless($user->can('manage own profile') || $user->isSuperAdmin(), 403, 'Unauthorized to view profile settings.');
+        }
+
         return Inertia::render('settings/profile', [
             'status' => $request->session()->get('status'),
         ]);
@@ -28,6 +34,11 @@ class ProfileController extends Controller
      */
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
+        $user = $request->user();
+        if (Permission::where('name', 'manage own profile')->exists()) {
+            abort_unless($user->can('manage own profile') || $user->isSuperAdmin(), 403, 'Unauthorized to manage profile.');
+        }
+
         $request->user()->fill($request->validated());
 
         if ($request->user()->isDirty('email')) {

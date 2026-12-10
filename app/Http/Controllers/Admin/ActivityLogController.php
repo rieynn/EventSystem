@@ -15,6 +15,7 @@ class ActivityLogController extends Controller
         $user = $request->user();
         $isAuthorized = $user && (
             $user->isSuperAdmin() ||
+            $user->can('view activity logs') ||
             $user->can('manage activity logs')
         );
 

@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Spatie\Permission\Models\Permission;
 
 class RegistrationController extends Controller
 {
@@ -27,7 +28,13 @@ class RegistrationController extends Controller
 
     public function index(Request $request): Response
     {
-        $this->authorizeManageRegistrations($request);
+        $user = $request->user();
+        $permissionsSeeded = Permission::where('name', 'view registrations')->exists();
+        abort_unless(
+            $user && ($user->isSuperAdmin() || $user->can('view registrations') || $user->can('manage registrations') || ($user->isAdmin() && ! $permissionsSeeded)),
+            403,
+            'Unauthorized to view event registrations.'
+        );
 
         $query = EventRegistration::with(['user', 'event']);
 
@@ -59,7 +66,13 @@ class RegistrationController extends Controller
 
     public function update(Request $request, EventRegistration $registration): RedirectResponse
     {
-        $this->authorizeManageRegistrations($request);
+        $user = $request->user();
+        $permissionsSeeded = Permission::where('name', 'manage registrations')->exists();
+        abort_unless(
+            $user && ($user->isSuperAdmin() || $user->can('manage registrations') || $user->can('approve registrations') || $user->can('cancel registrations') || ($user->isAdmin() && ! $permissionsSeeded)),
+            403,
+            'Unauthorized to manage event registrations.'
+        );
 
         $validated = $request->validate([
             'status' => ['required', 'string', Rule::in(['registered', 'attended', 'cancelled'])],
@@ -67,6 +80,22 @@ class RegistrationController extends Controller
 
         $newStatus = $validated['status'];
         $currentStatus = $registration->status;
+
+        if ($newStatus === 'cancelled') {
+            abort_unless(
+                $user->isSuperAdmin() || $user->can('cancel registrations') || $user->can('manage registrations') || ($user->isAdmin() && ! $permissionsSeeded),
+                403,
+                'Unauthorized to cancel registrations.'
+            );
+        }
+
+        if (in_array($newStatus, ['registered', 'attended'], true)) {
+            abort_unless(
+                $user->isSuperAdmin() || $user->can('approve registrations') || $user->can('manage registrations') || ($user->isAdmin() && ! $permissionsSeeded),
+                403,
+                'Unauthorized to approve or activate registrations.'
+            );
+        }
 
         if ($newStatus === $currentStatus) {
             return back()->with('info', "Registration status is already {$newStatus}.");

@@ -15,11 +15,24 @@ class ReportController extends Controller
 {
     public function __invoke(Request $request)
     {
+        $user = $request->user();
         $exportType = $request->query('export');
 
         if ($exportType) {
+            abort_unless(
+                $user && ($user->isSuperAdmin() || $user->can('export reports') || $user->can('manage reports')),
+                403,
+                'Unauthorized to export reports.'
+            );
+
             return $this->exportReport($exportType);
         }
+
+        abort_unless(
+            $user && ($user->isSuperAdmin() || $user->can('view reports') || $user->can('manage reports')),
+            403,
+            'Unauthorized to view reports.'
+        );
 
         $totalUsers = User::count();
         $totalEvents = Event::count();

@@ -60,12 +60,16 @@ class DatabaseSeeder extends Seeder
         );
         $participant->assignRole('participant');
 
+        // Admin User (Sarah Jenkins)
+        $sarah = User::firstOrCreate(
+            ['email' => 'sarah@example.com'],
+            ['name' => 'Sarah Jenkins', 'password' => bcrypt('password'), 'role' => 'admin', 'status' => 'active', 'email_verified_at' => now()]
+        );
+        $sarah->update(['role' => 'admin']);
+        $sarah->syncRoles(['admin']);
+
         // Additional participants
         $participants = [
-            User::firstOrCreate(
-                ['email' => 'sarah@example.com'],
-                ['name' => 'Sarah Jenkins', 'password' => bcrypt('password'), 'role' => 'participant', 'status' => 'active', 'email_verified_at' => now()]
-            )->assignRole('participant'),
             User::firstOrCreate(
                 ['email' => 'alex@example.com'],
                 ['name' => 'Alex Rivera', 'password' => bcrypt('password'), 'role' => 'participant', 'status' => 'active', 'email_verified_at' => now()]

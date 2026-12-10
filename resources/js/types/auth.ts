@@ -9,6 +9,10 @@ export type User = {
     two_factor_enabled?: boolean;
     created_at: string;
     updated_at: string;
+    role_permissions?: string[];
+    direct_permissions?: string[];
+    effective_permissions?: string[];
+    registrations_count?: number;
     [key: string]: unknown;
 };
 
@@ -16,6 +20,8 @@ export type Auth = {
     user: User;
     roles: string[];
     permissions: string[];
+    direct_permissions?: string[];
+    role_permissions?: string[];
 };
 
 export type Passkey = {

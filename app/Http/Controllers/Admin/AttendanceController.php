@@ -12,6 +12,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Spatie\Permission\Models\Permission;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AttendanceController extends Controller
@@ -20,16 +21,25 @@ class AttendanceController extends Controller
     {
         $user = $request->user();
         $isAuthorized = $user && (
-            $user->isAdmin() ||
+            $user->isSuperAdmin() ||
+            $user->can('view attendance') ||
+            $user->can('mark attendance') ||
+            $user->can('edit attendance') ||
             $user->can('manage attendance')
         );
 
-        abort_unless($isAuthorized, 403, 'Unauthorized to manage event attendance.');
+        abort_unless($isAuthorized, 403, 'Unauthorized to access event attendance.');
     }
 
     public function index(Request $request): Response|StreamedResponse
     {
-        $this->authorizeManageAttendance($request);
+        $user = $request->user();
+        $permissionsSeeded = Permission::where('name', 'view attendance')->exists();
+        abort_unless(
+            $user && ($user->isSuperAdmin() || $user->can('view attendance') || $user->can('manage attendance') || ($user->isAdmin() && ! $permissionsSeeded)),
+            403,
+            'Unauthorized to view event attendance.'
+        );
 
         if ($request->query('export') === 'csv') {
             return $this->export($request);
@@ -143,7 +153,13 @@ class AttendanceController extends Controller
 
     public function update(Request $request, EventRegistration $registration): RedirectResponse
     {
-        $this->authorizeManageAttendance($request);
+        $user = $request->user();
+        $permissionsSeeded = Permission::where('name', 'mark attendance')->exists();
+        abort_unless(
+            $user && ($user->isSuperAdmin() || $user->can('mark attendance') || $user->can('edit attendance') || $user->can('manage attendance') || ($user->isAdmin() && ! $permissionsSeeded)),
+            403,
+            'Unauthorized to mark or edit event attendance.'
+        );
 
         $validated = $request->validate([
             'status' => ['required', 'string', Rule::in(['registered', 'attended', 'cancelled', 'present', 'absent', 'not_marked'])],
@@ -217,7 +233,13 @@ class AttendanceController extends Controller
 
     public function export(Request $request): StreamedResponse
     {
-        $this->authorizeManageAttendance($request);
+        $user = $request->user();
+        $permissionsSeeded = Permission::where('name', 'export reports')->exists();
+        abort_unless(
+            $user && ($user->isSuperAdmin() || $user->can('export reports') || $user->can('view attendance') || $user->can('manage attendance') || ($user->isAdmin() && ! $permissionsSeeded)),
+            403,
+            'Unauthorized to export attendance records.'
+        );
 
         $query = EventRegistration::query()
             ->with(['event', 'user'])
